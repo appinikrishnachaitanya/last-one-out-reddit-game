@@ -20,6 +20,8 @@ import type { AnimalId } from '../shared/engine';
 import { DailyApi } from './daily-api';
 import { portrait } from './portraits';
 import { LeaderboardDialog } from './leaderboard';
+import { parseThread } from '../shared/thread';
+import type { ThreadSummary } from '../shared/thread';
 function el(id: string): HTMLElement {
   const e = document.getElementById(id);
   if (!e) throw new Error(`Missing ${id}`);
@@ -46,6 +48,8 @@ export class Results {
   shareState: 'ready' | 'busy' | 'done' | 'pending' = 'ready';
   onFavorite: (id: AnimalId) => void;
   onRetry: () => void;
+  onWatchThread: (summary: ThreadSummary) => void = () => undefined;
+  private thread: ThreadSummary | undefined;
   constructor(
     demo: boolean,
     onFavorite: (id: AnimalId) => void,
@@ -77,6 +81,23 @@ export class Results {
     el('comments').addEventListener('click', () => {
       if (this.url) navigateTo(this.url);
     });
+    el('watch-thread').addEventListener('click', () => {
+      if (this.thread) this.onWatchThread(this.thread);
+    });
+  }
+  private async loadThread(): Promise<void> {
+    const edition = this.edition;
+    if (this.demo || !edition) return;
+    try {
+      const summary = parseThread(await this.api.request('thread'));
+      if (this.edition !== edition || summary.attempts === 0) return;
+      this.thread = summary;
+      const button = el('watch-thread');
+      button.textContent = `Watch the thread · ${summary.attempts.toLocaleString()} ${summary.attempts === 1 ? 'try' : 'tries'}`;
+      button.hidden = false;
+    } catch {
+      /* The replay is a bonus. The result stays complete without it. */
+    }
   }
   show(
     edition: Edition,
@@ -117,6 +138,8 @@ export class Results {
     this.sharing();
     el('favorite-status').textContent = '';
     el('comments').hidden = !url;
+    el('watch-thread').hidden = true;
+    this.thread = undefined;
     el('open-leaderboard').hidden = this.demo;
     el('community-details').removeAttribute('open');
     (el('result-share') as HTMLDialogElement).close();
@@ -195,6 +218,7 @@ export class Results {
     this.renderRecap(record.sequence);
     this.community(stats, record.firstMove ?? record.opening);
     void this.loadCrossings();
+    void this.loadThread();
   }
   private async refreshComparison(): Promise<void> {
     const edition = this.edition;

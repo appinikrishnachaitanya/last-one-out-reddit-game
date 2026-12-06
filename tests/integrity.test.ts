@@ -52,11 +52,21 @@ function fixture() {
       headers: { 'x-account': account, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  return { store, call };
+  // Reports each move the way the client does, so the server sees the run.
+  const play = async (account: string) => {
+    for (let i = 0; i < solution.length; i++)
+      await call(account, 'run', {
+        before: solution.slice(0, i),
+        animal: solution[i],
+      });
+  };
+  return { store, call, play };
 }
 
 test('a hint charged by the server counts as an assist even if the client hides it', async () => {
-  const { store, call } = fixture();
+  const { store, call, play } = fixture();
+  await play('t2_hinter');
+  await play('t2_honest');
   const hint = await (await call('t2_hinter', 'hint', {})).json();
   assert.equal(hint.granted, true);
   assert.equal(await store.hGet(hintUsedKey(day1), 't2_hinter'), '1');

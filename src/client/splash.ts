@@ -21,6 +21,7 @@ import { isObject } from '../shared/daily';
 import type { Completion } from '../shared/daily';
 import { portrait } from './portraits';
 import { readChallengeLink } from './challenge-link';
+import { FIRST_PICK_KEY } from '../shared/first-pick';
 
 declare const __LOCAL_DEMO__: boolean;
 const api = new DailyApi();
@@ -63,7 +64,7 @@ recall.addEventListener('click', (event) => {
   }
 });
 
-play.addEventListener('click', (event) => {
+function openGame(event: MouseEvent): void {
   if (__LOCAL_DEMO__) {
     window.location.assign('/game.html');
     return;
@@ -74,7 +75,37 @@ play.addEventListener('click', (event) => {
     badge.textContent = 'Open this post in Reddit to play.';
     badge.hidden = false;
   }
-});
+}
+play.addEventListener('click', openGame);
+
+// The feed opens on the puzzle's own question: tap the animal you'd send first and the board opens on it.
+function offerFirstPick(today: Edition): void {
+  const board = boardById(today.puzzleId, today.boardVersion);
+  const row = document.querySelector<HTMLElement>('#first-pick-animals')!;
+  row.replaceChildren(
+    ...board.animals.map(({ id }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.animal = id;
+      button.setAttribute('aria-label', `Send ${titleCase(id)} first`);
+      button.innerHTML = portrait(id);
+      button.addEventListener('click', (event) => {
+        try {
+          localStorage.setItem(
+            FIRST_PICK_KEY,
+            JSON.stringify({ editionId: today.id, animal: id })
+          );
+        } catch {
+          /* The board still opens without the pick. */
+        }
+        openGame(event);
+      });
+      return button;
+    })
+  );
+  document.querySelector<HTMLElement>('#first-pick')!.hidden = false;
+  document.querySelector<HTMLElement>('.welcome-account')!.hidden = true;
+}
 
 const daily = api
   .init()
@@ -93,7 +124,10 @@ const daily = api
       playModes.hidden = false;
       play.setAttribute('aria-describedby', playModes.id);
     }
-    if (!completion) return;
+    if (!completion) {
+      if (!challenge) offerFirstPick(data.edition);
+      return;
+    }
     if (!challenge) playLabel.textContent = 'View rescue';
     badge.hidden = true;
   })

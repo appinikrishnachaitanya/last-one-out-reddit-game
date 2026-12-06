@@ -6,6 +6,7 @@ import { isAnimalId, move, replay, trace } from '../../shared/engine.ts';
 import type { AnimalId, Board, State } from '../../shared/engine.ts';
 import { completionKey } from './completions.ts';
 import type { CompletionStore } from './completions.ts';
+import type { ThreadOpening, ThreadSummary } from '../../shared/thread.ts';
 
 const saltKey = 'stats:v1:identity';
 export const attemptsKey = (edition: Edition) =>
@@ -120,5 +121,51 @@ export async function readAttemptStats(
     totalSolves: records.length,
     perfectRuns: records.filter((raw) => JSON.parse(raw).personalUndos === 0)
       .length,
+  };
+}
+
+// Joins each anonymous attempt's opening move with the first stranding it caused, if any.
+export async function readThread(
+  store: CompletionStore,
+  edition: Edition
+): Promise<ThreadSummary> {
+  const [events, rescues] = await Promise.all([
+    store.hGetAll(attemptsKey(edition)),
+    store.hGetAll(completionKey(edition)),
+  ]);
+  const runs = new Map<string, { opening?: AnimalId; victim?: AnimalId }>();
+  for (const [field, value] of Object.entries(events)) {
+    const [player, id, event] = field.split(':');
+    if (!player || !id) continue;
+    const run = runs.get(`${player}:${id}`) ?? {};
+    if (event === 'firstMove' && isAnimalId(value)) run.opening = value;
+    if (event === 'firstMistake') {
+      const victim = value.split(':')[1];
+      if (isAnimalId(victim)) run.victim = victim;
+    }
+    runs.set(`${player}:${id}`, run);
+  }
+  const openings = new Map<AnimalId, ThreadOpening>();
+  let attempts = 0;
+  for (const { opening, victim } of runs.values()) {
+    if (!opening) continue;
+    attempts++;
+    const row = openings.get(opening) ?? {
+      animal: opening,
+      attempts: 0,
+      stranded: 0,
+      victims: {},
+    };
+    row.attempts++;
+    if (victim) {
+      row.stranded++;
+      row.victims[victim] = (row.victims[victim] ?? 0) + 1;
+    }
+    openings.set(opening, row);
+  }
+  return {
+    attempts,
+    rescues: Object.keys(rescues).length,
+    openings: [...openings.values()].sort((a, b) => b.attempts - a.attempts),
   };
 }

@@ -1671,6 +1671,16 @@ h2,
   font: 600 12px/1.25 system-ui, sans-serif;
 }
 
+#first-move.streak-cue {
+  width: fit-content;
+  margin-inline: auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #ffc46b;
+  color: #3a2408;
+  box-shadow: 0 0 0 2px rgb(255 196 107 / 35%);
+}
+
 .bridge-key {
   display: none;
 }

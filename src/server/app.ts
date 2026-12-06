@@ -17,8 +17,12 @@ import type { CommunityStorage } from './core/community-board.ts';
 import {
   readAttemptStats,
   readFirstMove,
+  readThread,
   recordAttempt,
 } from './core/attempts.ts';
+import { recordRunMove, verifiedTakeBacks } from './core/runs.ts';
+import { readRanking, seasonKey, weekStart } from './core/ranking.ts';
+import { isSeasonPeriod } from '../shared/leaderboard.ts';
 import { postRegistryKey } from './core/posts.ts';
 import { boardById } from '../shared/boards.ts';
 import { Hono } from 'hono';
@@ -311,6 +315,26 @@ export function createApi(deps: Dependencies) {
           Object.keys(priorStats.stranded).length)
       );
       const banner = hasPrevious ? priorStats : todayStats;
+      let streakAtRisk = 0;
+      if (
+        deps.mode === 'reddit' &&
+        ctx.userId &&
+        !completion &&
+        edition.date === deps.now().toISOString().slice(0, 10)
+      ) {
+        const yesterday = new Date(
+          Date.parse(`${edition.date}T00:00:00Z`) - 86_400_000
+        );
+        for (const prior of recentEditions(yesterday)) {
+          const done = await loadCompletion(
+            deps.store,
+            prior,
+            ctx.userId
+          ).catch(() => null);
+          if (!done) break;
+          streakAtRisk++;
+        }
+      }
       return c.json({
         status: 'ready',
         mode: deps.mode,
@@ -320,6 +344,7 @@ export function createApi(deps: Dependencies) {
         edition,
         completion,
         attemptStats: completion ? todayStats : undefined,
+        ...(streakAtRisk > 0 ? { streakAtRisk } : {}),
         dailyGoalEnabled:
           deps.mode === 'reddit' && Boolean(deps.dailyGoalTarget),
         communityEnabled:
@@ -378,6 +403,19 @@ export function createApi(deps: Dependencies) {
       return c.json({ error: 'Could not record this attempt event.' }, 400);
     }
   });
+  api.post('/run', async (c) => {
+    try {
+      const { ctx, edition } = await requestEdition(c);
+      if (deps.mode !== 'reddit' || !ctx.userId || !edition)
+        return c.json({ error: 'Reddit sign-in required.' }, 403);
+      if (await loadCompletion(deps.store, edition, ctx.userId))
+        return c.json({ recorded: false });
+      await recordRunMove(deps.store, edition, ctx.userId, await c.req.json());
+      return c.json({ recorded: true });
+    } catch {
+      return c.json({ error: 'Could not record this move.' }, 400);
+    }
+  });
   api.post('/complete', async (c) => {
     try {
       const { ctx, edition } = await requestEdition(c);
@@ -400,8 +438,30 @@ export function createApi(deps: Dependencies) {
               .then(Boolean)
               .catch(() => false)
           : false;
-      const input =
-        hintCharged && isObject(body) ? { ...body, hintUsed: true } : body;
+      // Undo and Restart both take moves back. The server's count wins over a smaller claim.
+      const takeBacks =
+        deps.mode === 'reddit' &&
+        isObject(body) &&
+        Array.isArray(body.sequence) &&
+        body.sequence.every(isAnimalId)
+          ? await verifiedTakeBacks(
+              deps.store,
+              edition,
+              ctx.userId,
+              body.sequence
+            ).catch(() => undefined)
+          : undefined;
+      const input = isObject(body)
+        ? {
+            ...body,
+            ...(hintCharged ? { hintUsed: true } : {}),
+            ...(takeBacks !== undefined &&
+            typeof body.personalUndos === 'number' &&
+            takeBacks > body.personalUndos
+              ? { personalUndos: takeBacks }
+              : {}),
+          }
+        : body;
       const now = deps.now();
       const result = await complete(
         deps.store,
@@ -416,7 +476,8 @@ export function createApi(deps: Dependencies) {
               ctx.userId,
               input.attemptId
             ).catch(() => undefined)
-          : undefined
+          : undefined,
+        { unranked: deps.mode === 'reddit' && takeBacks === undefined }
       );
       if (edition.number > EDITIONS.length)
         await deps.store.hSetNX(
@@ -519,6 +580,57 @@ export function createApi(deps: Dependencies) {
       );
     } catch {
       return c.json({ error: 'Could not load the leaderboard.' }, 503);
+    }
+  });
+  api.get('/leaderboard/season', async (c) => {
+    try {
+      const period = c.req.query('period');
+      if (deps.mode !== 'reddit' || !isSeasonPeriod(period))
+        return c.json(
+          { error: 'Season leaderboards are on Reddit only.' },
+          404
+        );
+      const ctx = await deps.getContext(c);
+      const today = deps.now().toISOString().slice(0, 10);
+      const ranking = await readRanking(
+        deps.store,
+        seasonKey(period, today),
+        ctx,
+        deps.resolveUsername
+      );
+      const monday = new Date(`${weekStart(today)}T00:00:00Z`);
+      c.header('Cache-Control', 'private, no-store');
+      return c.json({
+        period,
+        label:
+          period === 'all'
+            ? 'All time'
+            : `Week of ${monday.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`,
+        total: ranking.total,
+        yourPlace: ranking.yourPlace,
+        yourPoints: ranking.yourScore === null ? null : -ranking.yourScore,
+        leaders: ranking.leaders.map(({ score, ...row }) => ({
+          ...row,
+          points: -score,
+        })),
+      });
+    } catch {
+      return c.json({ error: 'Could not load the season leaderboard.' }, 503);
+    }
+  });
+  api.get('/thread', async (c) => {
+    try {
+      const { ctx, edition } = await requestEdition(c);
+      if (
+        !ctx.userId ||
+        !edition ||
+        !(await loadCompletion(deps.store, edition, ctx.userId))
+      )
+        return c.json({ error: 'Finish your rescue to see the thread.' }, 403);
+      c.header('Cache-Control', 'private, no-store');
+      return c.json(await readThread(deps.store, edition));
+    } catch {
+      return c.json({ error: 'Could not load the thread.' }, 503);
     }
   });
   api.get('/lifelines', async (c) => {

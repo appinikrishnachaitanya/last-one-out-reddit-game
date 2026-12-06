@@ -204,3 +204,36 @@
     padding: 17px 18px;
   }
 }
+
+#app #result .thread-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  border: 1px dashed #6e8a6c;
+  border-radius: 8px;
+  background: #fff6dc;
+  color: #284d3b;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+#app #result .thread-cta[hidden] {
+  display: none;
+}
+
+#app #result .thread-cta::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffc46b;
+  box-shadow: 0 0 0 4px rgb(255 196 107 / 25%);
+}
+
+#app #result .thread-cta:hover {
+  background: #eee8ce;
+}

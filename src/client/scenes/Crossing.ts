@@ -4,10 +4,13 @@ import * as Phaser from 'phaser';
 import {
   bridgeOpen,
   canHoldBridge,
+  initialState,
   isHome,
   samePoint,
   trace,
 } from '../../shared/engine';
+import { percent, topVictim } from '../../shared/thread';
+import type { ThreadSummary } from '../../shared/thread';
 import type { AnimalId, Point, Session, State } from '../../shared/engine';
 export const ANIMAL_COLORS = {
   turtle: '#a5c896',
@@ -43,6 +46,12 @@ export class Crossing extends Phaser.Scene {
   backdrop?: Phaser.GameObjects.Image;
   reunionArt: Phaser.GameObjects.Image | undefined;
   tokens = new Map<AnimalId, Phaser.GameObjects.Container>();
+  // While the thread replay runs, the board shows the opening position instead of the player's own.
+  viewState: State | undefined;
+  threadArt: Phaser.GameObjects.GameObject[] = [];
+  get shown(): State {
+    return this.viewState ?? this.session.state;
+  }
   constructor(
     session: Pick<Session, 'state' | 'board'>,
     onSelect: (id: AnimalId) => void
@@ -101,7 +110,7 @@ export class Crossing extends Phaser.Scene {
     for (const token of this.tokens.values()) token.destroy();
     this.tokens.clear();
     for (const animal of this.session.board.animals) {
-      if (isHome(this.session.state, animal.id)) continue;
+      if (isHome(this.shown, animal.id)) continue;
       const p = pixel(animal);
       const token = this.animal(animal.id, p.x, p.y).setDepth(3);
       token
@@ -174,7 +183,7 @@ export class Crossing extends Phaser.Scene {
     }
     for (const b of this.session.board.bridges) {
       const p = pixel(b),
-        open = bridgeOpen(this.session.state, b);
+        open = bridgeOpen(this.shown, b);
       const palette = BRIDGE_PALETTES[b.id] ?? BRIDGE_PALETTES.moon!;
       g.fillStyle(0x091d26);
       g.fillRoundedRect(p.x - 23, p.y - 23, 46, 46, 6);
@@ -250,8 +259,8 @@ export class Crossing extends Phaser.Scene {
     for (const id of routes) {
       const g = this.routeArt;
       const a = this.session.board.animals.find((a) => a.id === id);
-      if (!a || isHome(this.session.state, id)) continue;
-      const route = trace(this.session.board, this.session.state, id),
+      if (!a || isHome(this.shown, id)) continue;
+      const route = trace(this.session.board, this.shown, id),
         start = pixel(a);
       const color = route.legal ? 0xffc267 : 0xff8c70;
       g.lineStyle(7, 0x102e2d, 0.94);
@@ -294,7 +303,7 @@ export class Crossing extends Phaser.Scene {
     }
     // Each animal at its latch displays the bridges it can hold open.
     for (const holder of this.session.board.animals) {
-      if (isHome(this.session.state, holder.id)) continue;
+      if (isHome(this.shown, holder.id)) continue;
       const p = pixel(holder);
       const bridges = this.session.board.bridges.filter((bridge) =>
         canHoldBridge(bridge, holder.id)
@@ -643,5 +652,112 @@ export class Crossing extends Phaser.Scene {
         this.tokens.set(a.id, token);
       });
     }
+  }
+  // Ghosts of the whole thread run the openings people chose, most popular first.
+  async threadReplay(summary: ThreadSummary, reduced: boolean): Promise<void> {
+    this.endThread(false);
+    this.viewState = initialState();
+    this.busy = true;
+    this.refresh();
+    const board = this.session.board;
+    const caption = this.add
+      .text(
+        210,
+        22,
+        `${summary.attempts.toLocaleString()} tries in this thread`,
+        {
+          fontFamily: 'Georgia, serif',
+          fontSize: 17,
+          color: '#fff0c9',
+          backgroundColor: '#173c2fcc',
+          padding: { x: 10, y: 4 },
+        }
+      )
+      .setResolution(2)
+      .setOrigin(0.5)
+      .setDepth(8);
+    this.threadArt.push(caption);
+    for (const opening of summary.openings) {
+      const animal = board.animals.find(({ id }) => id === opening.animal);
+      if (!animal) continue;
+      const start = pixel(animal);
+      const route = trace(board, initialState(), opening.animal);
+      const share = percent(opening.attempts, summary.attempts);
+      const victim = topVictim(opening);
+      const badge = this.add
+        .text(
+          start.x,
+          start.y - 34,
+          victim
+            ? `${share}% · ${percent(opening.stranded, opening.attempts)}% stranded`
+            : `${share}%`,
+          {
+            fontFamily: 'system-ui, sans-serif',
+            fontSize: 11,
+            fontStyle: 'bold',
+            color: victim ? '#ffe3dc' : '#1f3427',
+            backgroundColor: victim ? '#9b3b2bee' : '#ffd88aee',
+            padding: { x: 6, y: 3 },
+          }
+        )
+        .setResolution(2)
+        .setOrigin(0.5)
+        .setDepth(9)
+        .setAlpha(0);
+      this.threadArt.push(badge);
+      this.tweens.add({
+        targets: badge,
+        alpha: 1,
+        duration: reduced ? 0 : 220,
+      });
+      const end = route.path.at(-1);
+      if (reduced || !end) continue;
+      const finish = pixel(end);
+      const ghosts = Math.max(1, Math.min(7, Math.round((share / 100) * 10)));
+      await Promise.all(
+        Array.from({ length: ghosts }, (_, i) => {
+          const ghost = this.animal(opening.animal, start.x, start.y)
+            .setDepth(4)
+            .setAlpha(0)
+            .setScale(0.82);
+          this.threadArt.push(ghost);
+          return new Promise<void>((resolve) => {
+            this.tweens.add({
+              targets: ghost,
+              x: finish.x,
+              y: finish.y,
+              alpha: { from: 0.55, to: 0 },
+              delay: i * 110,
+              duration: 520 + route.path.length * 60,
+              ease: 'Sine.easeInOut',
+              onComplete: () => {
+                ghost.destroy();
+                resolve();
+              },
+            });
+          });
+        })
+      );
+      if (victim) {
+        const stranded = board.animals.find(({ id }) => id === victim);
+        const token = this.tokens.get(victim);
+        if (stranded && token)
+          this.tweens.add({
+            targets: token,
+            x: token.x + 3,
+            duration: 60,
+            yoyo: true,
+            repeat: 3,
+          });
+      }
+    }
+  }
+  endThread(redraw = true): void {
+    for (const art of this.threadArt) art.destroy();
+    this.threadArt = [];
+    if (!this.viewState) return;
+    this.viewState = undefined;
+    this.busy = false;
+    if (redraw) this.refresh();
   }
 }

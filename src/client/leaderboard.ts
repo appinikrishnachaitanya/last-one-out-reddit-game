@@ -1,12 +1,43 @@
 import type { DailyApi } from './daily-api';
-import { parseLeaderboard } from '../shared/leaderboard';
-import type { Leaderboard } from '../shared/leaderboard';
+import { parseLeaderboard, parseSeasonBoard } from '../shared/leaderboard';
+import type { SeasonPeriod } from '../shared/leaderboard';
+
+type Period = 'day' | SeasonPeriod;
+type Row = {
+  place: number;
+  username: string | null;
+  you: boolean;
+  score: string;
+};
+type View = {
+  total: number;
+  yourPlace: number | null;
+  yourScore: string;
+  heading: string;
+  rows: Row[];
+};
+
+const RULES: Record<Period, string[]> = {
+  day: [
+    'Fewest assists wins. Ties share a place.',
+    'Each undo or restart +1 · Using a hint +1',
+  ],
+  week: [
+    'Points for each daily rescued on its day.',
+    'Clean 3 · 1–2 assists 2 · More 1',
+  ],
+  all: [
+    'Every same-day rescue since the forest opened.',
+    'Clean 3 · 1–2 assists 2 · More 1',
+  ],
+};
 
 function score(assists: number): string {
   return assists === 0
     ? 'Clean'
     : `${assists.toLocaleString()} ${assists === 1 ? 'assist' : 'assists'}`;
 }
+const points = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'pt' : 'pts'}`;
 
 function element(id: string): HTMLElement {
   const node = document.getElementById(id);
@@ -20,6 +51,8 @@ export class LeaderboardDialog {
   private generation = 0;
   private loading = false;
   private lastBoard: string | undefined;
+  private period: Period = 'day';
+  private day = 0;
 
   constructor(private api: DailyApi) {
     const dialog = element('leaderboard');
@@ -34,6 +67,14 @@ export class LeaderboardDialog {
     element('leaderboard-retry').addEventListener('click', () =>
       this.refresh()
     );
+    for (const tab of dialog.querySelectorAll<HTMLButtonElement>(
+      '.leaderboard-tabs button'
+    ))
+      tab.addEventListener('click', () => {
+        const period = tab.dataset.period;
+        if (period === 'day' || period === 'week' || period === 'all')
+          this.show(period);
+      });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) this.refresh();
     });
@@ -42,18 +83,35 @@ export class LeaderboardDialog {
   open(day: number): void {
     if (this.dialog.open) return;
     window.clearInterval(this.timer);
-    this.generation++;
-    this.loading = false;
-    this.lastBoard = undefined;
-    element('leaderboard-day').textContent = `Daily crossing · Day ${day}`;
-    for (const id of ['place', 'rows', 'retry', 'live'])
-      element(`leaderboard-${id}`).hidden = true;
-    element('leaderboard-status').textContent = 'Loading rescues…';
+    this.day = day;
     this.dialog.showModal();
-    this.refresh();
+    this.show('day');
     this.timer = window.setInterval(() => {
       if (!document.hidden) this.refresh();
     }, 15000);
+  }
+
+  private show(period: Period): void {
+    this.period = period;
+    this.generation++;
+    this.loading = false;
+    this.lastBoard = undefined;
+    for (const tab of this.dialog.querySelectorAll<HTMLButtonElement>(
+      '.leaderboard-tabs button'
+    ))
+      tab.setAttribute('aria-pressed', String(tab.dataset.period === period));
+    const [first, second] = RULES[period];
+    const rule = element('leaderboard-rule');
+    rule.replaceChildren(
+      first ?? '',
+      document.createElement('br'),
+      second ?? ''
+    );
+    element('leaderboard-day').textContent = `Daily crossing · Day ${this.day}`;
+    for (const id of ['place', 'rows', 'retry', 'live'])
+      element(`leaderboard-${id}`).hidden = true;
+    element('leaderboard-status').textContent = 'Loading rescues…';
+    this.refresh();
   }
 
   close(): void {
@@ -64,21 +122,49 @@ export class LeaderboardDialog {
     if (this.dialog.open && !this.loading) void this.load();
   }
 
+  private async fetchView(): Promise<View> {
+    if (this.period === 'day') {
+      const board = parseLeaderboard(await this.api.request('leaderboard'));
+      return {
+        total: board.total,
+        yourPlace: board.yourPlace,
+        yourScore: board.yourAssists === null ? '' : score(board.yourAssists),
+        heading: `Daily crossing · Day ${this.day}`,
+        rows: board.leaders.map((row) => ({
+          ...row,
+          score: score(row.assists),
+        })),
+      };
+    }
+    const board = parseSeasonBoard(
+      await this.api.request(`leaderboard/season?period=${this.period}`)
+    );
+    return {
+      total: board.total,
+      yourPlace: board.yourPlace,
+      yourScore: board.yourPoints === null ? '' : points(board.yourPoints),
+      heading: board.label,
+      rows: board.leaders.map((row) => ({ ...row, score: points(row.points) })),
+    };
+  }
+
   private async load(): Promise<void> {
     const generation = this.generation;
     const isCurrent = () => this.dialog.open && this.generation === generation;
     this.loading = true;
     try {
-      const board = parseLeaderboard(await this.api.request('leaderboard'));
+      const view = await this.fetchView();
       if (!isCurrent()) return;
-      const snapshot = JSON.stringify(board);
+      const snapshot = JSON.stringify(view);
       if (snapshot !== this.lastBoard) {
-        this.render(board);
+        this.render(view);
         this.lastBoard = snapshot;
       }
-      element('leaderboard-status').textContent = board.total
+      element('leaderboard-status').textContent = view.total
         ? ''
-        : 'No rescues saved for this crossing yet.';
+        : this.period === 'day'
+          ? 'No rescues saved for this crossing yet.'
+          : 'No points yet. Rescue today’s daily to get on the board.';
       element('leaderboard-live').hidden = false;
       element('leaderboard-retry').hidden = true;
     } catch {
@@ -93,20 +179,19 @@ export class LeaderboardDialog {
     }
   }
 
-  private render(board: Leaderboard): void {
+  private render(view: View): void {
+    element('leaderboard-day').textContent = view.heading;
     const place = element('leaderboard-place');
-    const field = board.total === 1 ? 'rescuer' : 'rescuers';
-    place.hidden = board.total === 0;
-    element('leaderboard-position').textContent = board.yourPlace
-      ? `Your place: #${board.yourPlace} of ${board.total.toLocaleString()}`
-      : `${board.total.toLocaleString()} ${field} so far`;
-    const yourScore = element('leaderboard-your-score');
-    yourScore.textContent =
-      board.yourAssists === null ? '' : score(board.yourAssists);
+    const field = view.total === 1 ? 'rescuer' : 'rescuers';
+    place.hidden = view.total === 0;
+    element('leaderboard-position').textContent = view.yourPlace
+      ? `Your place: #${view.yourPlace} of ${view.total.toLocaleString()}`
+      : `${view.total.toLocaleString()} ${field} so far`;
+    element('leaderboard-your-score').textContent = view.yourScore;
     const rows = element('leaderboard-rows');
-    rows.hidden = board.total === 0;
+    rows.hidden = view.total === 0;
     rows.replaceChildren(
-      ...board.leaders.map((leader) => {
+      ...view.rows.map((leader) => {
         const row = document.createElement('li');
         if (leader.you) row.classList.add('leaderboard-you');
         const rank = document.createElement('span');
@@ -122,10 +207,10 @@ export class LeaderboardDialog {
           label.textContent = 'You';
           name.append(label);
         }
-        const assists = document.createElement('span');
-        assists.className = 'leaderboard-score';
-        assists.textContent = score(leader.assists);
-        row.append(rank, name, assists);
+        const value = document.createElement('span');
+        value.className = 'leaderboard-score';
+        value.textContent = leader.score;
+        row.append(rank, name, value);
         return row;
       })
     );

@@ -225,6 +225,9 @@
             Leaderboard
           </button>
         </div>
+        <button id="watch-thread" class="thread-cta" type="button" hidden>
+          Watch the thread
+        </button>
         <div class="result-links">
           <button id="friend-challenge-open" type="button" aria-haspopup="dialog" hidden>
             Beat my rescue
@@ -247,9 +250,14 @@
               </button>
             </form>
           </div>
+          <div class="leaderboard-tabs" role="group" aria-label="Leaderboard period">
+            <button type="button" data-period="day" aria-pressed="true">Today</button>
+            <button type="button" data-period="week" aria-pressed="false">This week</button>
+            <button type="button" data-period="all" aria-pressed="false">All time</button>
+          </div>
           <p id="leaderboard-rule">
             Fewest assists wins. Ties share a place.<br />
-            Each undo +1 · Using a hint +1
+            Each undo or restart +1 · Using a hint +1
           </p>
           <p
             id="leaderboard-place"

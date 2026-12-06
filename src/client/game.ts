@@ -1,4 +1,6 @@
 import { setupCompanionEditor } from './companion';
+import { threadHeadline } from '../shared/thread';
+import { FIRST_PICK_KEY, readFirstPick } from '../shared/first-pick';
 import { setupRemix } from './remix';
 import { parseCommunityReplay } from '../shared/community-replay';
 import type { CommunityReplay } from '../shared/community-replay';
@@ -99,6 +101,18 @@ function recordAttempt(
   const write = api
     .request('attempt', { event, animal, before, attemptId })
     .catch(() => undefined);
+  attemptWrites.add(write);
+  void write.finally(() => attemptWrites.delete(write));
+}
+// Solo moves go to the server one at a time, in order, so it can count every step taken back.
+let runQueue: Promise<unknown> = Promise.resolve();
+function reportRun(animal: AnimalId, before: readonly AnimalId[]): void {
+  if (localDemo || tourActive || !edition) return;
+  const body = { animal, before: [...before] };
+  runQueue = runQueue.then(() =>
+    api.request('run', body).catch(() => undefined)
+  );
+  const write = runQueue;
   attemptWrites.add(write);
   void write.finally(() => attemptWrites.delete(write));
 }
@@ -685,6 +699,7 @@ function refresh(): void {
     !result.hidden ||
     !won(session.board, session.state) ||
     results.edition !== edition;
+  if (shared.active || tourActive || !result.hidden) scene.endThread(false);
   scene.session = session;
   scene.selected = selected;
   scene.practiceTarget =
@@ -848,6 +863,7 @@ async function send(): Promise<void> {
   const openingMove = !firstAttempt && !tourActive;
   const before = session.state.home;
   if (openingMove) recordAttempt('firstMove', id, before);
+  reportRun(id, before);
   if (!tourActive) {
     firstAttempt = true;
     element('first-move', HTMLElement).hidden = true;
@@ -958,7 +974,15 @@ button('result-home').addEventListener('click', () => {
   rememberRun();
   window.location.assign('/splash.html');
 });
+results.onWatchThread = (summary) => {
+  if (busy || shared.active) return;
+  result.hidden = true;
+  refresh();
+  say(threadHeadline(summary));
+  void scene.threadReplay(summary, reduced || motionPreference.matches);
+};
 button('view-result').addEventListener('click', () => {
+  scene.endThread();
   result.hidden = false;
   refresh();
   button('copy-result').focus();
@@ -999,6 +1023,7 @@ button('undo').addEventListener('click', () => {
 });
 button('restart').addEventListener('click', () => {
   if (busy || tourActive || shared.active) return;
+  scene.endThread(false);
   flow.abandon();
   flow = new JourneyFlow(journeyClient(edition?.id ?? 'loading'), !localDemo);
   session.restart();
@@ -1278,6 +1303,9 @@ async function load(previewId?: string): Promise<void> {
           ? `Yesterday: ${stats.totalSolves.toLocaleString()} rescues • Most stranded: ${mostStranded ? titleCase(mostStranded[0]) : '—'} • Perfect runs: ${stats.totalSolves ? `${Math.round((stats.perfectRuns / stats.totalSolves) * 100)}%` : '—'}`
           : `Today: ${stats.totalSolves.toLocaleString()} rescues`
         : 'Tap an animal. Leaving can fold a bridge.';
+    firstCue.classList.toggle('streak-cue', Boolean(data.streakAtRisk));
+    if (data.streakAtRisk)
+      firstCue.textContent = `🔥 ${data.streakAtRisk}-day streak · Rescue today to keep it going`;
     firstCue.hidden = firstAttempt || !!data.completion;
     selected = undefined;
     scene.blocked = [];
@@ -1314,6 +1342,15 @@ async function load(previewId?: string): Promise<void> {
     }
     busy = false;
     refresh();
+    let firstPick: AnimalId | undefined;
+    try {
+      firstPick = readFirstPick(localStorage.getItem(FIRST_PICK_KEY), edition.id);
+      localStorage.removeItem(FIRST_PICK_KEY);
+    } catch {
+      /* optional */
+    }
+    if (firstPick && !data.completion && session.state.home.length === 0)
+      choose(firstPick);
     if (!data.completion && won(session.board, session.state)) {
       results.show(
         edition,

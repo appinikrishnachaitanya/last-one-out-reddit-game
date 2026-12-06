@@ -4,6 +4,7 @@ import {
 } from '../../shared/rescue-identity.ts';
 import { validElapsed } from '../../shared/daily.ts';
 import { boardById } from '../../shared/boards.ts';
+import { recordRanking } from './ranking.ts';
 import {
   initialState,
   trace,
@@ -17,7 +18,22 @@ export type CompletionStore = {
   hSetNX(key: string, field: string, value: string): Promise<number>;
   hGet(key: string, field: string): Promise<string | undefined>;
   hGetAll(key: string): Promise<Record<string, string>>;
+  zAdd(key: string, ...members: RankedMember[]): Promise<number>;
+  zIncrBy(key: string, member: string, value: number): Promise<number>;
+  zCard(key: string): Promise<number>;
+  zScore(key: string, member: string): Promise<number | undefined>;
+  zRank(key: string, member: string): Promise<number | undefined>;
+  zRange(
+    key: string,
+    start: number,
+    stop: number,
+    options?: {
+      by: 'score' | 'rank';
+      limit?: { offset: number; count: number };
+    }
+  ): Promise<RankedMember[]>;
 };
+export type RankedMember = { member: string; score: number };
 export const completionKey = (edition: Edition) =>
   `rescues:v1:${edition.id}:${edition.puzzleId}:${edition.boardVersion}`;
 export async function loadCompletion(
@@ -57,7 +73,8 @@ export async function complete(
   userId: string,
   input: unknown,
   now: Date,
-  firstMove?: AnimalId
+  firstMove?: AnimalId,
+  options: { unranked?: boolean } = {}
 ): Promise<{
   validated: true;
   firstCompletion: boolean;
@@ -120,6 +137,7 @@ export async function complete(
     ...(validElapsed(input.elapsedSeconds)
       ? { elapsedSeconds: input.elapsedSeconds }
       : {}),
+    ...(options.unranked ? { unranked: true } : {}),
     favorite: input.favorite,
     completedAt: now.toISOString(),
   };
@@ -132,6 +150,8 @@ export async function complete(
     )) === 1;
   const saved = await loadCompletion(store, edition, userId);
   if (!saved) throw new Error('Rescue was not confirmed. Please retry.');
+  // The rescue is already saved. A ranking hiccup must not turn it into an error.
+  await recordRanking(store, edition, userId, saved).catch(() => undefined);
   return {
     validated: true,
     firstCompletion,

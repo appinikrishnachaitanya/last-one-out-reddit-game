@@ -629,3 +629,74 @@ dialog.map-panel {
   padding: 0;
   border-radius: 4px;
 }
+
+.first-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.welcome-account[hidden],
+.first-pick[hidden] {
+  display: none;
+}
+
+.first-pick p {
+  margin: 0;
+  white-space: nowrap;
+  color: #f6d98e;
+  font-weight: 750;
+  font-size: 14px;
+  line-height: 1.15;
+}
+
+.first-pick-animals {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.welcome .first-pick-animals button {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgb(246 217 142 / 55%);
+  background: transparent;
+  box-shadow: none;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.welcome .first-pick-animals button:is(:hover, :focus-visible) {
+  transform: translateY(-2px) scale(1.06);
+  border-color: #ffc46b;
+}
+
+.first-pick-animals svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome .first-pick-animals button {
+    transition: none;
+  }
+}
+
+@media (max-width: 330px) {
+  .first-pick {
+    justify-content: center;
+  }
+
+  .first-pick p {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

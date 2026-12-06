@@ -130,7 +130,23 @@
 
 @media (max-height: 540px) {
   #leaderboard li {
+    min-height: 24px;
+    padding-block: 2px;
+  }
+
+  /* Short Reddit frames: the period tabs take the space the long rule used. */
+  #leaderboard .leaderboard-tabs {
+    margin-top: 6px;
+  }
+
+  #leaderboard .leaderboard-tabs button {
     min-height: 28px;
+  }
+
+  #leaderboard #leaderboard-rule {
+    margin: 5px 0 8px;
+    font-size: 12px;
+    line-height: 1.25;
   }
 }
 
@@ -258,4 +274,32 @@
       0 0 0 3px #b57c2190,
       0 0 22px #e9ac5370;
   }
+}
+
+#leaderboard .leaderboard-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgb(67 96 79 / 12%);
+}
+
+#leaderboard .leaderboard-tabs button {
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #2f4a39;
+  font-size: 12px;
+  font-weight: 750;
+  box-shadow: none;
+}
+
+#leaderboard .leaderboard-tabs button[aria-pressed='true'] {
+  background: #fffaf0;
+  color: #1f3427;
+  box-shadow: 0 1px 3px rgb(31 52 39 / 25%);
 }

@@ -1,9 +1,34 @@
-import { isObject, rescueAssists } from '../../shared/daily.ts';
+import { parseCompletion } from '../../shared/daily.ts';
 import type { Edition } from '../../shared/daily.ts';
-import { LEADERBOARD_LIMIT } from '../../shared/leaderboard.ts';
 import type { Leaderboard } from '../../shared/leaderboard.ts';
 import { completionKey } from './completions.ts';
 import type { CompletionStore } from './completions.ts';
+import { dailyRankKey, readRanking, recordRanking } from './ranking.ts';
+
+const backfillKey = 'rank:backfilled:v1';
+
+// Rescues saved before the ranked set existed are copied in once, so old dailies keep their boards.
+async function backfill(store: CompletionStore, edition: Edition) {
+  const field = dailyRankKey(edition);
+  if (await store.hGet(backfillKey, field)) return;
+  const saved = await store.hGetAll(completionKey(edition));
+  for (const [userId, raw] of Object.entries(saved)) {
+    try {
+      const record = parseCompletion(JSON.parse(raw), edition);
+      // Only the daily place is restored. Season points were never awarded for these.
+      if (!record.unranked)
+        await store.zAdd(dailyRankKey(edition), {
+          member: userId,
+          score: record.personalUndos + Number(record.hintUsed === true),
+        });
+    } catch {
+      // Skip an unreadable record without losing the rest of the board.
+    }
+  }
+  await store.hSetNX(backfillKey, field, 'done');
+}
+
+export { recordRanking };
 
 export async function readLeaderboard(
   store: CompletionStore,
@@ -11,61 +36,20 @@ export async function readLeaderboard(
   viewer: { userId?: string; username?: string },
   resolveUsername?: (userId: string) => Promise<string | undefined>
 ): Promise<Leaderboard> {
-  const saved = await store.hGetAll(completionKey(edition));
-  const finishes: { userId: string; assists: number }[] = [];
-  for (const [userId, raw] of Object.entries(saved)) {
-    try {
-      // These are the immutable first finishes. Use their saved assists.
-      const record: unknown = JSON.parse(raw);
-      if (
-        !isObject(record) ||
-        typeof record.personalUndos !== 'number' ||
-        !Number.isSafeInteger(record.personalUndos) ||
-        record.personalUndos < 0 ||
-        record.personalUndos > 1_000_000
-      )
-        continue;
-      finishes.push({
-        userId,
-        assists: rescueAssists(record.personalUndos, record.hintUsed === true),
-      });
-    } catch {
-      // Skip an unreadable record without losing the rest of the board.
-    }
-  }
-  finishes.sort(
-    (a, b) => a.assists - b.assists || a.userId.localeCompare(b.userId)
+  await backfill(store, edition);
+  const ranking = await readRanking(
+    store,
+    dailyRankKey(edition),
+    viewer,
+    resolveUsername
   );
-  let place = 0;
-  let yourPlace = null;
-  let yourAssists = null;
-  const leaders: Promise<Leaderboard['leaders'][number]>[] = [];
-  for (const [index, { userId, assists }] of finishes.entries()) {
-    if (finishes[index - 1]?.assists !== assists) place = index + 1;
-    const you = viewer.userId === userId;
-    if (you) {
-      yourPlace = place;
-      yourAssists = assists;
-    }
-    if (index >= LEADERBOARD_LIMIT) continue;
-    const username =
-      you && viewer.username
-        ? Promise.resolve(viewer.username)
-        : resolveUsername?.(userId).catch(() => undefined);
-    const rowPlace = place;
-    leaders.push(
-      Promise.resolve(username).then((name) => ({
-        place: rowPlace,
-        username: name ?? null,
-        you,
-        assists,
-      }))
-    );
-  }
   return {
-    total: finishes.length,
-    yourPlace,
-    yourAssists,
-    leaders: await Promise.all(leaders),
+    total: ranking.total,
+    yourPlace: ranking.yourPlace,
+    yourAssists: ranking.yourScore,
+    leaders: ranking.leaders.map(({ score, ...row }) => ({
+      ...row,
+      assists: score,
+    })),
   };
 }

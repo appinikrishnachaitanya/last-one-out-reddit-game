@@ -22,6 +22,8 @@ export type Completion = Readonly<{
   identity?: ReturnType<typeof rescueIdentity>;
   elapsedSeconds?: number;
   openingTrap?: AnimalId;
+  // Set when the server never saw the run, so it stays off the leaderboards.
+  unranked?: boolean;
   favorite: AnimalId;
   completedAt: string;
 }>;
@@ -107,6 +109,7 @@ export type Init =
       hintSync?: boolean;
       commentsUrl: string | null;
       username?: string;
+      streakAtRisk?: number;
       mode: 'reddit' | 'demo';
     }
   | { status: 'empty'; message: string; mode: 'reddit' | 'demo' };
@@ -226,6 +229,7 @@ export function parseCompletion(value: unknown, edition: Edition): Completion {
     ...(isAnimalId(value.openingTrap)
       ? { openingTrap: value.openingTrap }
       : {}),
+    ...(value.unranked === true ? { unranked: true } : {}),
     favorite: value.favorite,
     completedAt: value.completedAt,
   };
@@ -334,6 +338,9 @@ export function parseInit(value: unknown): Init {
       : {}),
     ...(typeof value.refillAt === 'number' ? { refillAt: value.refillAt } : {}),
     hintSync: value.hintSync === true,
+    ...(isCount(value.streakAtRisk) && value.streakAtRisk > 0
+      ? { streakAtRisk: value.streakAtRisk }
+      : {}),
     dailyGoalEnabled: value.dailyGoalEnabled === true,
     commentsUrl:
       typeof value.commentsUrl === 'string' ? value.commentsUrl : null,
