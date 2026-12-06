@@ -196,8 +196,12 @@ app.post('/internal/cron/daily', async (c) => {
     const subreddit = await reddit.getSubredditInfoByName(
       context.subredditName
     );
-    // This draft is scoped to private playtesting.
-    if (subreddit.type !== 'private') return c.json({ skipped: true });
+    // Private playtest communities post automatically. A public community opts in with a moderator setting.
+    if (
+      subreddit.type !== 'private' &&
+      (await settings.get('dailyPostsInPublic')) !== true
+    )
+      return c.json({ skipped: true });
     const edition = editionAt(new Date());
     if (edition) await createPost(edition);
     return c.json({ ok: true });

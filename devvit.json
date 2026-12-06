@@ -84,6 +84,12 @@
         "defaultValue": 4,
         "helpText": "Verified Solo rescues needed each day. A target stays fixed once the UTC daily goal opens.",
         "validationEndpoint": "/internal/settings/daily-goal-target"
+      },
+      "dailyPostsInPublic": {
+        "type": "boolean",
+        "label": "Post the daily automatically in a public community",
+        "defaultValue": false,
+        "helpText": "Private communities always get the midnight UTC daily. Turn this on to post it here when the community is public."
       }
     }
   },

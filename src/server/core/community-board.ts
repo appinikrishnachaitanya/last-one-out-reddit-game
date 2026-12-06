@@ -59,6 +59,27 @@ const empty = (): Stored => ({
   contributors: [],
   lastRescue: [],
 });
+function isStored(value: unknown): value is Stored {
+  return (
+    isObject(value) &&
+    Array.isArray(value.home) &&
+    value.home.every(isAnimalId) &&
+    Number.isSafeInteger(value.moveNumber) &&
+    Number.isSafeInteger(value.attempts) &&
+    Number.isSafeInteger(value.successfulRescues) &&
+    Array.isArray(value.log) &&
+    Array.isArray(value.contributors) &&
+    Array.isArray(value.lastRescue)
+  );
+}
+// Only this module writes the shared board. A record that fails the shape check is corrupt, so refuse it
+// rather than silently resetting a thread's progress.
+function readStored(raw: string | undefined): Stored {
+  if (!raw) return empty();
+  const value: unknown = JSON.parse(raw);
+  if (!isStored(value)) throw new Error('Shared board record is corrupt');
+  return value;
+}
 const MAX_COMMIT_ATTEMPTS = 5;
 const VOTE_INTERVAL_MS = 1000;
 
@@ -95,7 +116,7 @@ export async function submitCommunityVote(
   const at = now.getTime();
   for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
     const raw = await storage.get(key);
-    const state = raw ? (JSON.parse(raw) as Stored) : empty();
+    const state = readStored(raw);
     if (
       state.moveNumber !== input.moveNumber ||
       state.attempts !== input.attempts
@@ -163,7 +184,7 @@ export async function readCommunity(
   userId?: string
 ) {
   const raw = await storage.get(communityKey(post, edition));
-  return publicBoard(raw ? (JSON.parse(raw) as Stored) : empty(), post, userId);
+  return publicBoard(readStored(raw), post, userId);
 }
 export async function readCommunityReplay(
   storage: CommunityStorage,
@@ -171,9 +192,7 @@ export async function readCommunityReplay(
   edition: Edition
 ) {
   const current = await storage.get(communityKey(post, edition));
-  const revision = current
-    ? (JSON.parse(current) as Stored).replayRevision
-    : undefined;
+  const revision = current ? readStored(current).replayRevision : undefined;
   if (revision === undefined) return undefined;
   const raw = await storage.get(communityReplayKey(post, edition, revision));
   if (!raw) throw new Error('Saved replay is missing');
@@ -204,7 +223,7 @@ export async function submitCommunity(
   const key = communityKey(post, edition);
   for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
     const raw = await storage.get(key);
-    const state = raw ? (JSON.parse(raw) as Stored) : empty();
+    const state = readStored(raw);
     if (state.moveNumber !== input.moveNumber)
       throw new CommunityMoveError(
         'Another rescuer moved first. Refreshing the board.',

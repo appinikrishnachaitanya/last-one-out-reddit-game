@@ -55,7 +55,9 @@ export type Dependencies = {
   getContext: (c: HonoContext) => Promise<GameContext>;
   readPost: (postId: string) => Promise<unknown>;
   resolveUsername?: (userId: string) => Promise<string | undefined>;
-  findChallengePlayer?: (username: string) => Promise<{ id: string; name: string } | undefined>;
+  findChallengePlayer?: (
+    username: string
+  ) => Promise<{ id: string; name: string } | undefined>;
   communityStorage?: CommunityStorage;
   notifyCommunity?: (channel: string, revision: number) => Promise<void>;
   readCommentHint?: (postId: string) => Promise<CommentHint | undefined>;
@@ -70,6 +72,8 @@ export type Dependencies = {
 };
 export const favoriteKey = (edition: Edition) => `card:v1:${edition.id}`;
 const shareKey = (edition: Edition) => `rescue-share:v1:${edition.id}`;
+// The refill lock expires, so a separate record keeps hint use for the whole edition.
+export const hintUsedKey = (edition: Edition) => `hint-used:v1:${edition.id}`;
 function precedingEdition(edition: Edition): Edition | undefined {
   return editionAt(
     new Date(Date.parse(`${edition.date}T00:00:00Z`) - 86_400_000)
@@ -387,7 +391,17 @@ export function createApi(deps: Dependencies) {
         );
       if (!edition)
         return c.json({ error: 'This post has no scheduled edition' }, 400);
-      const input: unknown = await c.req.json();
+      const body: unknown = await c.req.json();
+      // The leaderboard counts a hint as an assist, so the server's own record wins over the client's claim.
+      const hintCharged =
+        isObject(body) && ctx.userId
+          ? await deps.store
+              .hGet(hintUsedKey(edition), ctx.userId)
+              .then(Boolean)
+              .catch(() => false)
+          : false;
+      const input =
+        hintCharged && isObject(body) ? { ...body, hintUsed: true } : body;
       const now = deps.now();
       const result = await complete(
         deps.store,
@@ -543,6 +557,10 @@ export function createApi(deps: Dependencies) {
       if (!ctx.userId || !edition || !deps.hintRefill)
         return c.json({ error: 'Hint sync unavailable' }, 403);
       const charge = await deps.hintRefill(ctx.userId, true, edition);
+      if (charge.granted)
+        await deps.store
+          .hSet(hintUsedKey(edition), { [ctx.userId]: '1' })
+          .catch(() => undefined);
       const previous =
         deps.mode === 'reddit' && charge.granted
           ? precedingEdition(edition)

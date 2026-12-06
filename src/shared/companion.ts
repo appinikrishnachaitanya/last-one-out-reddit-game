@@ -27,22 +27,39 @@ export const defaultCompanion: CompanionProfile = {
   scarf: 'none',
   accessory: 'none',
 };
+const accessories = [
+  'none',
+  'lantern',
+  'leaf',
+  'frame',
+  'signature',
+  'coat',
+] as const;
+const isOneOf = <T extends string>(
+  options: readonly T[],
+  value: unknown
+): value is T => options.some((option) => option === value);
+const isScarf = (value: unknown): value is CompanionProfile['scarf'] =>
+  typeof value === 'string' && Object.hasOwn(scarfColors, value);
 export function parseCompanion(value: unknown): CompanionProfile | undefined {
+  if (!isObject(value)) return undefined;
+  const { animal, scarf, accessory } = value;
   if (
-    !isObject(value) ||
-    !companions.some(({ id }) => id === value.animal) ||
-    typeof value.scarf !== 'string' ||
-    !Object.hasOwn(scarfColors, value.scarf) ||
-    !['none', 'lantern', 'leaf', 'frame', 'signature', 'coat'].includes(
-      String(value.accessory)
-    )
+    !isOneOf(
+      companions.map(({ id }) => id),
+      animal
+    ) ||
+    !isScarf(scarf) ||
+    !isOneOf(accessories, accessory) ||
+    (accessory === 'coat' && animal !== 'fox')
   )
     return undefined;
-  if (value.accessory === 'coat' && value.animal !== 'fox') return undefined;
-  return value as CompanionProfile;
+  // Copy only the known fields so a player can't store extra data in their profile.
+  return { animal, scarf, accessory };
 }
 export function canWear(profile: CompanionProfile, rescued: number): boolean {
-  const required = companions.find(({ id }) => id === profile.animal)!.rescues;
+  const required =
+    companions.find(({ id }) => id === profile.animal)?.rescues ?? Infinity;
   return (
     rescued >= required &&
     (profile.accessory === 'none' ||

@@ -37,7 +37,13 @@ export async function community(
   const traps: NonNullable<Community['traps']> = {};
   let total = 0;
   for (const raw of Object.values(rows)) {
-    const record = parseCompletion(JSON.parse(raw), edition);
+    let record: Completion;
+    try {
+      record = parseCompletion(JSON.parse(raw), edition);
+    } catch {
+      // One unreadable row must not break the results screen for every player.
+      continue;
+    }
     total++;
     if (record.openingTrap)
       traps[record.openingTrap] = (traps[record.openingTrap] ?? 0) + 1;
