@@ -1,3 +1,4 @@
+import { PlayerError } from './errors.ts';
 import { CHALLENGES, EXPERT_CROSSINGS } from '../../shared/boards.ts';
 import type { Board } from '../../shared/engine.ts';
 import type { Edition } from '../../shared/daily.ts';
@@ -138,11 +139,11 @@ export const challengePreviews: readonly Edition[] = [
 ];
 export function editionById(id: string): Edition {
   if (!/^loo-\d{4}-\d{2}-\d{2}$/.test(id))
-    throw new Error('Invalid edition ID');
+    throw new PlayerError('Invalid edition ID');
   const date = new Date(`${id.slice(4)}T00:00:00Z`);
   const edition = Number.isFinite(date.getTime()) ? editionAt(date) : undefined;
   if (edition?.id !== id)
-    throw new Error('No edition is scheduled for this ID');
+    throw new PlayerError('No edition is scheduled for this ID');
   return edition;
 }
 export function recentEditions(now: Date): Edition[] {
@@ -157,7 +158,7 @@ export const bindingFor = (edition: Edition) => ({
   date: edition.date,
 });
 export function editionFromPost(data: unknown): Edition {
-  if (!isObject(data)) throw new Error('This post has no puzzle binding');
+  if (!isObject(data)) throw new PlayerError('This post has no puzzle binding');
   // Preserve any posts made by Milestone 1, regardless of the current date.
   if (
     data.editionId === undefined &&
@@ -166,14 +167,14 @@ export function editionFromPost(data: unknown): Edition {
   )
     return editionById('loo-2026-11-18');
   if (typeof data.editionId !== 'string')
-    throw new Error('This post has no edition');
+    throw new PlayerError('This post has no edition');
   const edition = editionById(data.editionId);
   if (
     data.puzzleId !== edition.puzzleId ||
     data.boardVersion !== edition.boardVersion ||
     data.date !== edition.date
   )
-    throw new Error(
+    throw new PlayerError(
       'This post’s puzzle version does not match its published edition'
     );
   return edition;

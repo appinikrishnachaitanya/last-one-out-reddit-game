@@ -130,3 +130,43 @@ test('companion profiles keep only the known fields', () => {
     undefined
   );
 });
+
+test('internal failures reach players as a generic message, not the raw error', async () => {
+  const store = new MemoryStore();
+  store.hGet = async () => {
+    throw new Error('ECONNRESET redis-internal-host:6379');
+  };
+  const api = new Hono().route(
+    '/api',
+    createApi({
+      store,
+      mode: 'reddit',
+      now: () => new Date('2026-11-18T12:00:00Z'),
+      getContext: async () => ({ userId: 't2_x', postId: 't3_daily' }),
+      readPost: async () => bindingFor(day1),
+    })
+  );
+  const error = console.error;
+  console.error = () => undefined;
+  try {
+    const init = await api.request('/api/init');
+    assert.equal(init.status, 503);
+    assert.equal(
+      (await init.json()).error,
+      'The daily could not load. Please retry.'
+    );
+    const saved = await api.request('/api/complete', {
+      method: 'POST',
+      body: JSON.stringify(clean),
+    });
+    assert.equal(saved.status, 503);
+    assert.doesNotMatch((await saved.json()).error, /redis/);
+  } finally {
+    console.error = error;
+  }
+  // A player-facing rule still explains itself.
+  const { call } = fixture();
+  const wrong = await call('t2_y', 'complete', { ...clean, sequence: [] });
+  assert.equal(wrong.status, 400);
+  assert.match((await wrong.json()).error, /illegal, incomplete, or malformed/);
+});

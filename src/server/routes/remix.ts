@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { isObject } from '../../shared/daily.ts';
-import { checkRemix, parseRemix, remixBoard } from '../../shared/remix.ts';
+import {
+  checkRemix,
+  parseRemix,
+  parseRemixDraft,
+  remixBoard,
+} from '../../shared/remix.ts';
 import type { RemixDraft } from '../../shared/remix.ts';
 import type { Dependencies } from '../app.ts';
 
@@ -61,7 +66,9 @@ export function remixRoutes(deps: Dependencies) {
       await storage.commit(key, undefined, JSON.stringify(draft));
       const saved = await storage.get(key);
       if (!saved) throw new Error('Draft not confirmed');
-      return c.json(JSON.parse(saved) as RemixDraft);
+      const confirmed = parseRemixDraft(JSON.parse(saved));
+      if (!confirmed) throw new Error('Draft not confirmed');
+      return c.json(confirmed);
     } catch {
       return c.json({ error: 'Could not save the draft. Try again.' }, 503);
     }
@@ -89,7 +96,7 @@ export function remixRoutes(deps: Dependencies) {
       const drafts = await Promise.all(
         page.map(async ([id]) => {
           const raw = await deps.communityStorage!.get(keyFor(id));
-          return raw ? (JSON.parse(raw) as RemixDraft) : null;
+          return raw ? (parseRemixDraft(JSON.parse(raw)) ?? null) : null;
         })
       );
       return c.json({
@@ -120,7 +127,8 @@ export function remixRoutes(deps: Dependencies) {
       const key = keyFor(input.id);
       const raw = await storage.get(key);
       if (!raw) return c.json({ error: 'Draft unavailable.' }, 404);
-      const current = JSON.parse(raw) as RemixDraft;
+      const current = parseRemixDraft(JSON.parse(raw));
+      if (!current) return c.json({ error: 'Draft unavailable.' }, 404);
       if (current.status !== 'draft')
         return c.json(
           { error: 'Another moderator has already reviewed this draft.' },

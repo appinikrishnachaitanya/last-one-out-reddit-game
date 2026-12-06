@@ -4,6 +4,10 @@ export const scenery = {
   autumn: { texture: 'autumn-art', audio: 'autumn' },
 } as const;
 export type Scenery = keyof typeof scenery;
+export const isScenery = (value: unknown): value is Scenery =>
+  typeof value === 'string' && Object.hasOwn(scenery, value);
+const selectedScenery = (value: string | undefined): Scenery =>
+  isScenery(value) ? value : 'moon';
 
 function preference(key: string): string | null {
   try {
@@ -59,14 +63,14 @@ export function setupAtmosphere(onScenery: (id: Scenery) => void): void {
       });
   }
   function changeScenery(): void {
-    const id = select!.value as Scenery;
+    const id = selectedScenery(select?.value);
     onScenery(id);
     document.documentElement.dataset.scenery = id;
     remember('loo-scenery', id);
     refreshAudio();
   }
   function refreshAudio(): void {
-    const id = select!.value as Scenery;
+    const id = selectedScenery(select?.value);
     const track =
       soundtrack!.value === 'music' ? 'woodland-music' : scenery[id].audio;
     updateButton();

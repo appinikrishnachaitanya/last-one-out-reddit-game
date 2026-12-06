@@ -1,3 +1,4 @@
+import { PlayerError } from './errors.ts';
 import {
   rescueIdentity,
   verifyRecovery,
@@ -34,6 +35,8 @@ export type CompletionStore = {
   ): Promise<RankedMember[]>;
 };
 export type RankedMember = { member: string; score: number };
+// One hash per player lists every edition they rescued, so profile screens read it once.
+export const rescueIndexKey = (userId: string) => `rescue-cards:v1:${userId}`;
 export const completionKey = (edition: Edition) =>
   `rescues:v1:${edition.id}:${edition.puzzleId}:${edition.boardVersion}`;
 export async function loadCompletion(
@@ -81,21 +84,25 @@ export async function complete(
   completion: Completion;
   community: Community;
 }> {
-  if (!userId) throw new Error('Sign in to Reddit to save your rescue');
+  if (!userId) throw new PlayerError('Sign in to Reddit to save your rescue');
   if (
     !isObject(input) ||
     input.editionId !== edition.id ||
     input.puzzleId !== edition.puzzleId ||
     input.boardVersion !== edition.boardVersion
   )
-    throw new Error('Wrong edition or board version. Reopen this daily post.');
+    throw new PlayerError(
+      'Wrong edition or board version. Reopen this daily post.'
+    );
   if (
     !validateSolution(
       boardById(edition.puzzleId, edition.boardVersion),
       input.sequence
     )
   )
-    throw new Error('The rescue sequence is illegal, incomplete, or malformed');
+    throw new PlayerError(
+      'The rescue sequence is illegal, incomplete, or malformed'
+    );
   if (
     typeof input.personalUndos !== 'number' ||
     !Number.isSafeInteger(input.personalUndos) ||
@@ -105,9 +112,9 @@ export async function complete(
       !validElapsed(input.elapsedSeconds)) ||
     !isAnimalId(input.favorite)
   )
-    throw new Error('Invalid personal result');
+    throw new PlayerError('Invalid personal result');
   const opening = input.sequence[0];
-  if (!opening) throw new Error('Missing opening');
+  if (!opening) throw new PlayerError('Missing opening');
   const board = boardById(edition.puzzleId, edition.boardVersion);
   const trap = input.openingTrap;
   const verifiedTrap =
@@ -149,8 +156,11 @@ export async function complete(
       JSON.stringify(record)
     )) === 1;
   const saved = await loadCompletion(store, edition, userId);
-  if (!saved) throw new Error('Rescue was not confirmed. Please retry.');
-  // The rescue is already saved. A ranking hiccup must not turn it into an error.
+  if (!saved) throw new PlayerError('Rescue was not confirmed. Please retry.');
+  // The rescue is already saved. Index and ranking hiccups must not turn it into an error.
+  await store
+    .hSetNX(rescueIndexKey(userId), edition.id, 'earned')
+    .catch(() => undefined);
   await recordRanking(store, edition, userId, saved).catch(() => undefined);
   return {
     validated: true,

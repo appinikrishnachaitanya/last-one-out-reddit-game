@@ -3,20 +3,24 @@ You are writing a Devvit web application that will be executed on Reddit.com.
 ## Tech Stack
 
 - **Frontend**: Phaser, Vite
-- **Backend**: Node.js v22 serverless environment (Devvit), Hono, TRPC
-- **Communication**: tRPC v11 for end-to-end type safety
+- **Backend**: Node.js v22 serverless environment (Devvit), Hono
+- **Communication**: JSON routes under `/api`. Shared parsers in `/src/shared` validate every request and response
 
 ## Layout & Architecture
 
 - `/src/server`: **Backend Code**. This runs in a secure, serverless environment.
-  - `trpc.ts`: Defines the API router and procedures.
-  - `index.ts`: Main server entry point (Hono app).
+  - `app.ts`: Builds the `/api` routes from injected dependencies, so tests and the local demo run the same code.
+  - `routes/`: Larger route groups (remix, friend challenge, menu, telemetry).
+  - `core/`: Storage logic (completions, rankings, runs, community board, schedule).
+  - `index.ts`: Main server entry point. Wires Devvit Redis, Reddit and context into `app.ts`.
+  - `demo.ts`: Local preview server backed by `core/memory-store.ts`.
   - Access `redis`, `reddit`, and `context` here via `@devvit/web/server`.
 - `/src/client`: **Frontend Code**. This is executed inside of an iFrame on reddit.com
   - To add an entrypoint, create a HTML file and add to the mapping inside of `devvit.json`
   - Entrypoints:
-    - `game.html`: The main React entry point (Expanded View).
-    - `splash.html`: The initial React entry point (Inline View). This will be shown in the reddit.com feed. Please keep it fast and keep heavy dependencies inside of `game.html`
+    - `game.html`: The Phaser game (Expanded View, and the default inline post).
+    - `splash.html`: The feed card (Inline View). This will be shown in the reddit.com feed. Please keep it fast and keep heavy dependencies inside of `game.html`
+    - `callback.html`: The standalone Rescue Rabbit showcase.
 - `/src/shared`: **Shared Code**. Code to share between the client and server
 
 ## Frontend
@@ -34,9 +38,11 @@ You are writing a Devvit web application that will be executed on Reddit.com.
 
 ## Commands
 
-- `npm run type-check`: Check typescript types
+- `npm run test:types`: Check typescript types
 - `npm run lint`: Check the linter
-- `npm run test -- my-file-name`: Run tests isolated to a file
+- `npm run test:unit`: Run the unit tests (`node --experimental-strip-types --test tests/my-file.test.ts` for one file)
+- `npm run test:browser`: Build and run the Playwright suite
+- `npm run check`: Unit tests, types, lint and build together
 
 ## Code Style
 

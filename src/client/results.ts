@@ -27,6 +27,14 @@ function el(id: string): HTMLElement {
   if (!e) throw new Error(`Missing ${id}`);
   return e;
 }
+function typed<T extends HTMLElement>(
+  id: string,
+  type: new (...args: never[]) => T
+): T {
+  const e = el(id);
+  if (!(e instanceof type)) throw new Error(`Unexpected ${id}`);
+  return e;
+}
 export class Results {
   edition: Edition | undefined;
   favorite: AnimalId = 'fox';
@@ -66,7 +74,7 @@ export class Results {
       if (this.edition) this.leaderboard.open(this.edition.number);
     });
     el('copy-result').addEventListener('click', () => {
-      (el('result-share') as HTMLDialogElement).showModal();
+      typed('result-share', HTMLDialogElement).showModal();
     });
     el('save-image').addEventListener('click', () => void this.saveImage());
     el('copy-result-link').addEventListener('click', () => {
@@ -133,7 +141,7 @@ export class Results {
     el('copy-status').textContent = '';
     el('copy-fallback').hidden = true;
     el('flair-status').hidden = true;
-    const flair = el('apply-flair') as HTMLButtonElement;
+    const flair = typed('apply-flair', HTMLButtonElement);
     flair.disabled = false;
     this.sharing();
     el('favorite-status').textContent = '';
@@ -142,7 +150,7 @@ export class Results {
     this.thread = undefined;
     el('open-leaderboard').hidden = this.demo;
     el('community-details').removeAttribute('open');
-    (el('result-share') as HTMLDialogElement).close();
+    typed('result-share', HTMLDialogElement).close();
     void loadCompanion(this.api).catch(() => undefined);
     el('comparison').hidden = true;
     el('card-opening').hidden = true;
@@ -262,7 +270,7 @@ export class Results {
     el('copy-result-link').hidden = !this.sharedLink;
     this.shareState =
       status === 'pending' ? 'pending' : status ? 'done' : 'ready';
-    const button = el('post-rescue') as HTMLButtonElement;
+    const button = typed('post-rescue', HTMLButtonElement);
     button.hidden = !this.validated || this.demo || !this.url;
     el('apply-flair').hidden = button.hidden;
     button.disabled = this.shareState !== 'ready';
@@ -278,7 +286,7 @@ export class Results {
   }
   async post(): Promise<void> {
     if (this.shareState !== 'ready' || !this.validated || this.demo) return;
-    const button = el('post-rescue') as HTMLButtonElement;
+    const button = typed('post-rescue', HTMLButtonElement);
     this.shareState = 'busy';
     button.disabled = true;
     button.textContent = 'Posting…';
@@ -297,7 +305,7 @@ export class Results {
   }
   async flair(): Promise<void> {
     if (!this.validated || this.demo) return;
-    const button = el('apply-flair') as HTMLButtonElement;
+    const button = typed('apply-flair', HTMLButtonElement);
     button.disabled = true;
     const note = el('flair-status');
     try {

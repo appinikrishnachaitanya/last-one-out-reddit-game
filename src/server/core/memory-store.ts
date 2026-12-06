@@ -48,6 +48,7 @@ export class MemoryStore {
       if (!set.has(member)) added++;
       set.set(member, score);
     }
+    this.changed();
     return added;
   }
   async zIncrBy(key: string, member: string, value: number): Promise<number> {
@@ -55,6 +56,7 @@ export class MemoryStore {
     this.sortedSets.set(key, set);
     const score = (set.get(member) ?? 0) + value;
     set.set(member, score);
+    this.changed();
     return score;
   }
   async zCard(key: string): Promise<number> {

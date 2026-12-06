@@ -319,7 +319,12 @@ function readSettings(): void {
 }
 for (const setting of controls) {
   document.getElementById(setting.id)!.addEventListener('change', (event) => {
-    const control = event.currentTarget as HTMLInputElement | HTMLSelectElement;
+    const control = event.currentTarget;
+    if (
+      !(control instanceof HTMLInputElement) &&
+      !(control instanceof HTMLSelectElement)
+    )
+      return;
     const value =
       control instanceof HTMLInputElement
         ? control.checked

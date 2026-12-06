@@ -8,6 +8,7 @@ import type {
   CommunityMove,
   CommunityVotes,
 } from '../shared/community-board';
+import { parseCommunityBoard } from '../shared/community-board';
 import { titleCase } from '../shared/engine';
 import type { AnimalId } from '../shared/engine';
 import type { DailyApi } from './daily-api';
@@ -124,7 +125,7 @@ export class CommunityRescue {
     const current = this.generation;
     this.reading = true;
     try {
-      const state = (await this.api.request('community')) as CommunityBoard;
+      const state = parseCommunityBoard(await this.api.request('community'));
       if (
         this.generation === current &&
         !this.moving &&
@@ -182,11 +183,13 @@ export class CommunityRescue {
     this.voteFeedback = '';
     this.updateVotes();
     try {
-      const updated = (await this.api.request('community/vote', {
-        animal,
-        moveNumber: state.moveNumber,
-        attempts: state.attempts,
-      })) as CommunityBoard;
+      const updated = parseCommunityBoard(
+        await this.api.request('community/vote', {
+          animal,
+          moveNumber: state.moveNumber,
+          attempts: state.attempts,
+        })
+      );
       if (current === this.generation && !this.moving) this.apply(updated);
     } catch (error) {
       if (current === this.generation)
@@ -207,10 +210,12 @@ export class CommunityRescue {
     if (!this.state?.canMove || this.moving || !this.active) return;
     this.moving = true;
     try {
-      const next = (await this.api.request('community', {
-        animal,
-        moveNumber: this.state.moveNumber,
-      })) as CommunityBoard;
+      const next = parseCommunityBoard(
+        await this.api.request('community', {
+          animal,
+          moveNumber: this.state.moveNumber,
+        })
+      );
       await animate();
       this.apply(next);
     } catch (error) {

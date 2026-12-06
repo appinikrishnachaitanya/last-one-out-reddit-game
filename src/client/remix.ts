@@ -1,14 +1,36 @@
-import { bridgeOpen, Session, titleCase, trace, won } from '../shared/engine';
-import type { AnimalId } from '../shared/engine';
-import { remixBoard, remixDirections, remixTemplates } from '../shared/remix';
+import {
+  bridgeOpen,
+  isAnimalId,
+  Session,
+  titleCase,
+  trace,
+  won,
+} from '../shared/engine';
+import { isObject } from '../shared/daily';
+import {
+  parseRemixDraft,
+  remixBoard,
+  remixDirections,
+  remixTemplates,
+} from '../shared/remix';
 import type { RemixDraft, RemixSpec } from '../shared/remix';
 import type { DailyApi } from './daily-api';
 
 const arrows = { N: '↑', E: '→', S: '↓', W: '←' };
 const names = { N: 'Up', E: 'Right', S: 'Down', W: 'Left' };
 
-function element<T extends HTMLElement>(id: string): T {
-  return document.getElementById(id) as T;
+function element(id: string): HTMLElement {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing ${id}`);
+  return node;
+}
+function typedElement<T extends HTMLElement>(
+  id: string,
+  type: new (...args: never[]) => T
+): T {
+  const node = element(id);
+  if (!(node instanceof type)) throw new Error(`Unexpected ${id}`);
+  return node;
 }
 function button(text: string, run: () => void): HTMLButtonElement {
   const control = document.createElement('button');
@@ -22,15 +44,15 @@ function option(value: string, label: string): HTMLOptionElement {
 }
 
 export function setupRemix(api: DailyApi): void {
-  const dialog = element<HTMLDialogElement>('remix-dialog');
+  const dialog = typedElement('remix-dialog', HTMLDialogElement);
   const status = element('remix-status');
-  const template = element<HTMLSelectElement>('remix-template');
+  const template = typedElement('remix-template', HTMLSelectElement);
   const slots = element('remix-slots');
   const grid = element('remix-grid');
   const playActions = element('remix-play');
   const creator = element('remix-creator');
   const reviews = element('remix-reviews');
-  const submit = element<HTMLButtonElement>('remix-submit');
+  const submit = typedElement('remix-submit', HTMLButtonElement);
   let spec: RemixSpec;
   let sandbox: Session;
   let testing = false;
@@ -111,7 +133,7 @@ export function setupRemix(api: DailyApi): void {
     playActions.append(
       button('Exit test play', () => {
         preview();
-        element<HTMLButtonElement>('remix-test').focus();
+        typedElement('remix-test', HTMLButtonElement).focus();
       })
     );
   }
@@ -142,7 +164,7 @@ export function setupRemix(api: DailyApi): void {
           const other = spec.slots.findIndex(({ id }) => id === animal.value);
           if (other < 0 || other === index) return;
           spec.slots[other]!.id = slot.id;
-          slot.id = animal.value as AnimalId;
+          if (isAnimalId(animal.value)) slot.id = animal.value;
           renderSlots();
           slots.querySelectorAll('select')[index * 2]?.focus();
           preview();
@@ -156,7 +178,8 @@ export function setupRemix(api: DailyApi): void {
         );
         arrow.value = slot.direction;
         arrow.addEventListener('change', () => {
-          slot.direction = arrow.value as typeof slot.direction;
+          const direction = remixDirections.find((dir) => dir === arrow.value);
+          if (direction) slot.direction = direction;
           preview();
         });
         row.append(animal, arrow);
@@ -205,11 +228,14 @@ export function setupRemix(api: DailyApi): void {
         approve.disabled = reject.disabled = true;
         tell('Saving review…');
         try {
-          const updated = (await api.request('remix/queue/review', {
-            id: draft.id,
-            status: decision,
-            note: note.value,
-          })) as RemixDraft;
+          const updated = parseRemixDraft(
+            await api.request('remix/queue/review', {
+              id: draft.id,
+              status: decision,
+              note: note.value,
+            })
+          );
+          if (!updated) throw new Error('The review could not be confirmed.');
           reviewDetails(updated);
           tell(
             decision === 'approved'
@@ -275,7 +301,7 @@ export function setupRemix(api: DailyApi): void {
     if (loading) return;
     loading = true;
     const list = element('remix-queue');
-    const more = element<HTMLButtonElement>('remix-more');
+    const more = typedElement('remix-more', HTMLButtonElement);
     more.disabled = true;
     tell('Loading drafts…');
     try {
@@ -283,9 +309,15 @@ export function setupRemix(api: DailyApi): void {
         append && cursor
           ? `remix/queue/list?after=${encodeURIComponent(cursor)}`
           : 'remix/queue/list';
-      const response = (await api.request(path)) as {
-        drafts: RemixDraft[];
-        next?: string;
+      const data = await api.request(path);
+      if (!isObject(data) || !Array.isArray(data.drafts))
+        throw new Error('The review queue could not load.');
+      const response = {
+        drafts: data.drafts.flatMap((entry: unknown) => {
+          const draft = parseRemixDraft(entry);
+          return draft ? [draft] : [];
+        }),
+        next: typeof data.next === 'string' ? data.next : undefined,
       };
       if (!append) list.replaceChildren();
       for (const draft of response.drafts) {
@@ -298,7 +330,7 @@ export function setupRemix(api: DailyApi): void {
               element('remix-review-detail').scrollIntoView({
                 block: 'nearest',
               });
-              element<HTMLButtonElement>('remix-test').focus();
+              typedElement('remix-test', HTMLButtonElement).focus();
               tell('Preview loaded. Use Test play to try the crossing.');
             }
           )
@@ -339,7 +371,8 @@ export function setupRemix(api: DailyApi): void {
     submit.disabled = true;
     tell('Checking the crossing and saving your draft…');
     try {
-      const draft = (await api.request('remix', spec)) as RemixDraft;
+      const draft = parseRemixDraft(await api.request('remix', spec));
+      if (!draft) throw new Error('Could not confirm the draft. Try again.');
       tell(
         draft.status === 'draft'
           ? `Draft submitted for moderator review · ${draft.difficulty.label}.`
@@ -357,7 +390,7 @@ export function setupRemix(api: DailyApi): void {
   element('remix-queue-open').addEventListener('click', () => void loadQueue());
   element('remix-more').addEventListener('click', () => void loadQueue(true));
   element('remix-open').addEventListener('click', async () => {
-    element<HTMLDialogElement>('help-dialog').close();
+    typedElement('help-dialog', HTMLDialogElement).close();
     dialog.showModal();
     creator.hidden = true;
     reviews.hidden = true;
@@ -367,10 +400,11 @@ export function setupRemix(api: DailyApi): void {
     playActions.replaceChildren();
     tell('Loading Remix Sunday…');
     try {
-      const access = (await api.request('remix')) as {
-        enabled: boolean;
-        signedIn: boolean;
-        canReview: boolean;
+      const data = await api.request('remix');
+      const access = {
+        enabled: isObject(data) && data.enabled === true,
+        signedIn: isObject(data) && data.signedIn === true,
+        canReview: isObject(data) && data.canReview === true,
       };
       if (!access.enabled || !access.signedIn) {
         tell(

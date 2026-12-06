@@ -345,3 +345,27 @@ test('the thread headline names the popular opening and its cost', async () => {
     })
   );
 });
+
+test('profile screens read the rescue index and pick up older original rescues once', async () => {
+  const { rescueIndexKey } = await import('../src/server/core/completions.ts');
+  const legacy = new MemoryStore();
+  await complete(legacy, day1, 't2_old', payload(day1), new Date());
+  // A rescue saved before the index existed: present in the edition, missing from the index.
+  const store = new MemoryStore();
+  store.hashes.set(
+    completionKey(day1),
+    new Map(legacy.hashes.get(completionKey(day1)))
+  );
+  const f = fixture(day3, store);
+  const first = await (await f.call('t2_old', 'companion')).json();
+  assert.equal(first.rescues, 1);
+  assert.equal(await store.hGet(rescueIndexKey('t2_old'), day1.id), 'earned');
+  // A new save is indexed directly.
+  await complete(store, day2, 't2_old', payload(day2), new Date());
+  const crossings = await (await f.call('t2_old', 'crossings')).json();
+  assert.deepEqual(
+    crossings.cards.map((card: { day: number }) => card.day).sort(),
+    [1, 2]
+  );
+  assert.equal((await (await f.call('t2_old', 'companion')).json()).rescues, 2);
+});

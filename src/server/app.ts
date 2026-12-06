@@ -21,6 +21,8 @@ import {
   recordAttempt,
 } from './core/attempts.ts';
 import { recordRunMove, verifiedTakeBacks } from './core/runs.ts';
+import { indexRescue, rescuedEditions } from './core/rescue-index.ts';
+import { PlayerError, playerMessage } from './core/errors.ts';
 import { readRanking, seasonKey, weekStart } from './core/ranking.ts';
 import { isSeasonPeriod } from '../shared/leaderboard.ts';
 import { postRegistryKey } from './core/posts.ts';
@@ -36,7 +38,6 @@ import type { CompletionStore } from './core/completions.ts';
 import {
   editionAt,
   editionFromPost,
-  editionById,
   recentEditions,
   EDITIONS,
   challengePreviews,
@@ -120,21 +121,7 @@ export function createApi(deps: Dependencies) {
     }
   });
   async function companionRescues(userId: string) {
-    const indexed = await deps.store.hGetAll(`rescue-cards:v1:${userId}`);
-    const editions = new Map(EDITIONS.map((edition) => [edition.id, edition]));
-    for (const id of Object.keys(indexed)) {
-      try {
-        editions.set(id, editionById(id));
-      } catch {
-        /* Obsolete edition. */
-      }
-    }
-    const saved = await Promise.all(
-      [...editions.values()].map((edition) =>
-        loadCompletion(deps.store, edition, userId)
-      )
-    );
-    return saved.filter(Boolean).length;
+    return (await rescuedEditions(deps.store, userId)).length;
   }
   api.get('/companion', async (c) => {
     try {
@@ -197,6 +184,8 @@ export function createApi(deps: Dependencies) {
     const next =
       EDITIONS.find((edition) => edition.date > today) ??
       editionAt(new Date(tomorrow));
+    const rescued = userId ? await rescuedEditions(deps.store, userId) : [];
+    const rescuedIds = new Set(rescued.map(({ id }) => id));
     const past = await Promise.all(
       editions
         .filter((edition) => edition.date < today)
@@ -207,34 +196,19 @@ export function createApi(deps: Dependencies) {
             day: edition.number,
             title: boardById(edition.puzzleId, edition.boardVersion).title,
             url: `https://www.reddit.com/comments/${post.slice(3)}/`,
-            completed: userId
-              ? !!(await loadCompletion(deps.store, edition, userId))
-              : false,
+            completed: rescuedIds.has(edition.id),
           };
         })
     );
-    const indexed = userId
-      ? await deps.store.hGetAll(`rescue-cards:v1:${userId}`)
-      : {};
-    const cardEditions = new Map(
-      EDITIONS.map((edition) => [edition.id, edition])
-    );
-    for (const id of Object.keys(indexed)) {
-      try {
-        cardEditions.set(id, editionById(id));
-      } catch {
-        /* obsolete edition */
-      }
-    }
     const leaves =
       deps.dailyGoalTarget && userId
         ? await deps.store
             .hGetAll(goldenLeavesKey)
-            .catch(() => ({}) as Record<string, string>)
+            .catch((): Record<string, string> => ({}))
         : {};
     const cards = userId
       ? await Promise.all(
-          [...cardEditions.values()].map(async (edition) => {
+          rescued.map(async (edition) => {
             const record = await withFavorite(edition, userId);
             return record
               ? {
@@ -293,10 +267,10 @@ export function createApi(deps: Dependencies) {
       const completion = ctx.userId
         ? await withFavorite(edition, ctx.userId)
         : null;
-      if (completion && ctx.userId && edition.number > EDITIONS.length)
-        await deps.store
-          .hSetNX(`rescue-cards:v1:${ctx.userId}`, edition.id, 'earned')
-          .catch(() => undefined);
+      if (completion && ctx.userId)
+        await indexRescue(deps.store, edition, ctx.userId).catch(
+          () => undefined
+        );
       const previous =
         deps.mode === 'reddit' && !completion
           ? precedingEdition(edition)
@@ -383,10 +357,10 @@ export function createApi(deps: Dependencies) {
     } catch (error) {
       return c.json(
         {
-          error:
-            error instanceof Error
-              ? error.message
-              : 'The daily could not load. Please retry.',
+          error: playerMessage(
+            error,
+            'The daily could not load. Please retry.'
+          ),
         },
         503
       );
@@ -479,12 +453,6 @@ export function createApi(deps: Dependencies) {
           : undefined,
         { unranked: deps.mode === 'reddit' && takeBacks === undefined }
       );
-      if (edition.number > EDITIONS.length)
-        await deps.store.hSetNX(
-          `rescue-cards:v1:${ctx.userId}`,
-          edition.id,
-          'earned'
-        );
       // Saving is complete before telemetry is attempted. SDK/network failures never change the result.
       let telemetry: 'not-requested' | 'attempted' | 'unavailable' =
         'not-requested';
@@ -531,12 +499,12 @@ export function createApi(deps: Dependencies) {
     } catch (error) {
       return c.json(
         {
-          error:
-            error instanceof Error
-              ? error.message
-              : 'The rescue could not be saved. Please retry.',
+          error: playerMessage(
+            error,
+            'The rescue could not be saved. Please retry.'
+          ),
         },
-        400
+        error instanceof PlayerError ? 400 : 503
       );
     }
   });

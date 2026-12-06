@@ -4,6 +4,7 @@ import { FIRST_PICK_KEY, readFirstPick } from '../shared/first-pick';
 import { setupRemix } from './remix';
 import { parseCommunityReplay } from '../shared/community-replay';
 import type { CommunityReplay } from '../shared/community-replay';
+import { parseRecoveryEvidence } from '../shared/rescue-identity';
 import type { RecoveryEvidence } from '../shared/rescue-identity';
 import { HINT_REFILL_MS } from '../shared/hint-refill';
 import { CommunityRescue, describeMove } from './community-rescue';
@@ -1073,7 +1074,8 @@ button('archive-open').addEventListener('click', async () => {
   await results.loadCrossings();
   archive.replaceChildren();
   for (const id of ['card-collection', 'archive-result']) {
-    const copy = element(id, HTMLElement).cloneNode(true) as HTMLElement;
+    const copy = element(id, HTMLElement).cloneNode(true);
+    if (!(copy instanceof HTMLElement)) continue;
     copy.removeAttribute('id');
     copy.querySelectorAll('a').forEach((link) =>
       link.addEventListener('click', (event) => {
@@ -1264,7 +1266,7 @@ async function load(previewId?: string): Promise<void> {
     recovery = undefined;
     try {
       const evidence = localStorage.getItem(`loo-recovery:${edition.id}`);
-      if (evidence) recovery = JSON.parse(evidence) as RecoveryEvidence;
+      if (evidence) recovery = parseRecoveryEvidence(JSON.parse(evidence));
       const trap = localStorage.getItem(`loo-trap:${edition.id}`);
       if (isAnimalId(trap)) openingTrap = trap;
     } catch {

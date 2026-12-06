@@ -25,12 +25,17 @@ export type RemixDraft = {
   difficulty: { label: 'Easy' | 'Medium' | 'Hard'; decisionDepth: number };
 };
 
+const isDirection = (value: unknown): value is Animal['direction'] =>
+  remixDirections.some((direction) => direction === value);
+const isTemplate = (value: unknown): value is string =>
+  remixTemplates.some(({ id }) => id === value);
+
 export function parseRemix(input: unknown): RemixSpec {
   if (
     !input ||
     typeof input !== 'object' ||
     !('template' in input) ||
-    !remixTemplates.some(({ id }) => id === input.template) ||
+    !isTemplate(input.template) ||
     !('slots' in input) ||
     !Array.isArray(input.slots) ||
     input.slots.length !== 4
@@ -43,14 +48,55 @@ export function parseRemix(input: unknown): RemixSpec {
       !('id' in slot) ||
       !isAnimalId(slot.id) ||
       !('direction' in slot) ||
-      !remixDirections.some((direction) => direction === slot.direction)
+      !isDirection(slot.direction)
     )
       throw new Error('Each slot needs an animal and an arrow.');
-    return { id: slot.id, direction: slot.direction as Animal['direction'] };
+    return { id: slot.id, direction: slot.direction };
   });
   if (new Set(slots.map(({ id }) => id)).size !== 4)
     throw new Error('Use Turtle, Rabbit, Fox, and Badger once each.');
-  return { template: input.template as string, slots };
+  return { template: input.template, slots };
+}
+
+const difficultyLabels = ['Easy', 'Medium', 'Hard'] as const;
+// Checks a stored or received draft instead of trusting its shape.
+export function parseRemixDraft(value: unknown): RemixDraft | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const draft: Record<string, unknown> = { ...value };
+  const { difficulty } = draft;
+  if (
+    typeof draft.id !== 'string' ||
+    typeof draft.creator !== 'string' ||
+    typeof draft.createdAt !== 'string' ||
+    (draft.status !== 'draft' &&
+      draft.status !== 'approved' &&
+      draft.status !== 'rejected') ||
+    (draft.note !== undefined && typeof draft.note !== 'string') ||
+    !difficulty ||
+    typeof difficulty !== 'object' ||
+    !('label' in difficulty) ||
+    !difficultyLabels.some((label) => label === difficulty.label) ||
+    !('decisionDepth' in difficulty) ||
+    typeof difficulty.decisionDepth !== 'number'
+  )
+    return undefined;
+  let spec: RemixSpec;
+  try {
+    spec = parseRemix(draft.spec);
+  } catch {
+    return undefined;
+  }
+  const label = difficultyLabels.find((option) => option === difficulty.label);
+  if (!label) return undefined;
+  return {
+    id: draft.id,
+    spec,
+    creator: draft.creator,
+    createdAt: draft.createdAt,
+    status: draft.status,
+    ...(typeof draft.note === 'string' ? { note: draft.note } : {}),
+    difficulty: { label, decisionDepth: difficulty.decisionDepth },
+  };
 }
 
 export function remixBoard(

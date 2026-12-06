@@ -14,15 +14,21 @@ Open **Community Rescue** and the whole thread shares a crossing. You get one mo
 
 The conversation carries over to the next day. Leave a spoiler-free tip in the post’s comments starting with `[hint]`. An upvoted tip can appear in the next puzzle, with credit linked back to the original comment. In **Remix Sunday**, players draft crossings and moderators can test them in-game before approving them. The same solver checks the drafts and the daily boards.
 
+## Watch the whole thread play
+
+Finish the daily and tap **Watch the thread**. Ghosts of every player's first move run across your board, each tagged with how often that opening stranded a friend: “50% of tries opened with Turtle. 100% of those stranded Rabbit.” It only unlocks after you finish, so it never spoils the puzzle.
+
 ## Take a crossing for yourself
 
 - **Rescue Rabbit** drops you into a folded-bridge rescue. Call a keeper back and get Rabbit across.
+- **Who goes first?** The feed card shows the four animals. Tap one and the board opens with its route already showing.
 - **Play daily** opens Solo Rescue. Preview a route, try a move, and undo it if someone gets stranded. The game has 43 solver-checked crossings, including 12 expert boards where a legal move can spoil the rescue even near the end.
-- **Keep what you earn.** A finished rescue unlocks a shareable animal card in your Collection. My Map marks the crossings you’ve completed, and the daily leaderboard ranks by fewest assists.
+- **Keep what you earn.** A finished rescue unlocks a shareable animal card in your Collection. My Map marks the crossings you’ve completed, and the daily warns you when today’s rescue would extend your streak.
+- **Climb the boards.** Today ranks by fewest assists. This week and All time add points for every daily rescued on its day: 3 for a clean run, 2 with one or two assists, 1 otherwise. The server follows each move, so an Undo or a Restart always counts as an assist.
 
 ## Built on Devvit
 
-Devvit ties each daily puzzle, shared board, and comment thread to the same Reddit post. Phaser draws the crossings. A shared TypeScript engine powers previews and the solver. Hono validates each completed route before Redis records a player’s first finish for that edition.
+Devvit ties each daily puzzle, shared board, and comment thread to the same Reddit post. Phaser draws the crossings. A shared TypeScript engine powers previews and the solver. Hono validates each completed route before Redis records a player’s first finish for that edition. Leaderboards are Redis sorted sets, so a busy post reads the top ten instead of every rescue.
 
 ### Run locally
 

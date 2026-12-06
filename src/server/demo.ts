@@ -30,7 +30,37 @@ if (existsSync(file)) {
           )
         );
 }
+const ranksFile = '.local/demo-ranks.json';
+if (existsSync(ranksFile)) {
+  const data: unknown = JSON.parse(readFileSync(ranksFile, 'utf8'));
+  if (isObject(data))
+    for (const [key, members] of Object.entries(data))
+      if (isObject(members))
+        store.sortedSets.set(
+          key,
+          new Map(
+            Object.entries(members).filter(
+              (pair): pair is [string, number] => typeof pair[1] === 'number'
+            )
+          )
+        );
+}
+const saveRanks = () => {
+  writeFileSync(
+    `${ranksFile}.tmp`,
+    JSON.stringify(
+      Object.fromEntries(
+        [...store.sortedSets].map(([key, members]) => [
+          key,
+          Object.fromEntries(members),
+        ])
+      )
+    )
+  );
+  renameSync(`${ranksFile}.tmp`, ranksFile);
+};
 store.changed = () => {
+  saveRanks();
   writeFileSync(
     `${file}.tmp`,
     JSON.stringify(

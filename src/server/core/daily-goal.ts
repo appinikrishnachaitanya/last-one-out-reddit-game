@@ -1,3 +1,4 @@
+import { isObject } from '../../shared/daily.ts';
 import type { Edition, DailyGoal } from '../../shared/daily.ts';
 import { completionKey } from './completions.ts';
 import type { CompletionStore } from './completions.ts';
@@ -54,8 +55,9 @@ export async function readDailyGoal(
   const rows = await store.hGetAll(completionKey(edition));
   const contributors = Object.entries(rows)
     .flatMap(([account, record]) => {
-      const row = JSON.parse(record) as { completedAt?: unknown };
-      return typeof row.completedAt === 'string' &&
+      const row: unknown = JSON.parse(record);
+      return isObject(row) &&
+        typeof row.completedAt === 'string' &&
         row.completedAt.slice(0, 10) === date
         ? [{ account, time: row.completedAt }]
         : [];

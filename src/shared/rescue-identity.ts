@@ -15,6 +15,19 @@ export type RecoveryEvidence = {
   blocked?: AnimalId;
 };
 
+// Shape check for evidence kept in the browser. The server still verifies it against the board.
+export function parseRecoveryEvidence(
+  value: unknown
+): RecoveryEvidence | undefined {
+  if (!value || typeof value !== 'object' || !('route' in value))
+    return undefined;
+  const { route } = value;
+  if (!Array.isArray(route) || !route.every(isAnimalId)) return undefined;
+  if (!('blocked' in value)) return { route };
+  return isAnimalId(value.blocked)
+    ? { route, blocked: value.blocked }
+    : undefined;
+}
 export function verifyRecovery(
   board: Board,
   input: unknown,

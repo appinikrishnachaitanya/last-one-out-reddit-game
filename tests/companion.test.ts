@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createApi } from '../src/server/app.ts';
 import { MemoryStore } from '../src/server/core/memory-store.ts';
 import { EDITIONS } from '../src/server/core/schedule.ts';
-import { completionKey } from '../src/server/core/completions.ts';
+import { complete } from '../src/server/core/completions.ts';
 import { solve } from '../src/shared/engine.ts';
 import { boardById } from '../src/shared/boards.ts';
 import {
@@ -33,19 +33,19 @@ test('companion unlocks use saved rescues and persist per account', async () => 
     const sequence = solve(
       boardById(edition.puzzleId, edition.boardVersion)
     )[0]!;
-    await store.hSetNX(
-      completionKey(edition),
+    await complete(
+      store,
+      edition,
       'a',
-      JSON.stringify({
+      {
         editionId: edition.id,
         puzzleId: edition.puzzleId,
         boardVersion: edition.boardVersion,
         sequence,
-        opening: sequence[0],
         personalUndos: 0,
         favorite: 'fox',
-        completedAt: '2026-11-24T00:00:00Z',
-      })
+      },
+      new Date('2026-11-24T00:00:00Z')
     );
   }
   assert.equal((await save()).status, 200);

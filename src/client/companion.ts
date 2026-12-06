@@ -1,3 +1,4 @@
+import { isObject } from '../shared/daily';
 import { DailyApi } from './daily-api';
 import { portrait } from './portraits';
 import {
@@ -56,14 +57,18 @@ export function avatarPortrait(profile: CompanionProfile): string {
 export async function loadCompanion(
   api: DailyApi
 ): Promise<{ profile: CompanionProfile; rescues: number; signedIn: boolean }> {
-  const data = (await api.request('companion')) as {
-    profile: CompanionProfile;
-    rescues: number;
-    signedIn: boolean;
-  };
+  const data = await api.request('companion');
+  if (!isObject(data)) throw new Error('Could not load your animal.');
   current = parseCompanion(data.profile) ?? defaultCompanion;
   window.dispatchEvent(new Event('companion-change'));
-  return { ...data, profile: current };
+  return {
+    profile: current,
+    rescues:
+      typeof data.rescues === 'number' && Number.isSafeInteger(data.rescues)
+        ? Math.max(0, data.rescues)
+        : 0,
+    signedIn: data.signedIn === true,
+  };
 }
 export function setupCompanionEditor(
   api: DailyApi,
